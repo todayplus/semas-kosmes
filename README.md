@@ -7,7 +7,8 @@
 - 서비스: <https://todayplus.github.io/semas-kosmes/>
 
 ```
-index.html              대시보드 본체 (단일 파일, 의존성 없음)
+index.html              대시보드 — 비밀번호로 암호화된 배포본 (단일 파일, 의존성 없음)
+tools/lock.mjs          잠금 빌드: 원본(index.plain.html) → 암호화된 index.html
 data/notices.json       수집 결과 — GitHub Actions가 하루 두 번 갱신
 tools/collect.mjs       수집기 (소진공 · 중진공-기업마당 경유 / 한국 PC에서 돌리면 중진공 공지사항까지)
 .github/workflows/collect.yml   매일 06:17·13:17(KST) 수집 → data/notices.json 커밋
@@ -35,6 +36,31 @@ manifest.webmanifest · sw.js · icons/   앱 설치(PWA)
 그래서 기업마당 진행중 공고 중 **사업수행기관이 중소벤처기업진흥공단**인 공고를 가져온다(2026-12 기준 14건 —
 정책자금·물류바우처·수출지원·인력 등 중진공 지원사업 공고). 중진공 누리집 '공지사항' 게시판의 일반 공지
 (보안 수칙·성과 안내 등)는 빠진다.
+
+## 1-1. 비밀번호 잠금
+
+화면 코드(`<script data-lock>` 블록)를 암호화해 둔다. 저장소에는 해독할 수 없는 암호문만 있고
+**비밀번호는 저장소 어디에도 없다**(빌드할 때 환경 변수로만 넣음). 기업마당·소상공인24 대시보드와 같은 방식·같은 비밀번호.
+
+- 방식: gzip 압축 → AES-256-GCM, 키는 PBKDF2-SHA256 600,000회.
+- 처음 열면 비밀번호 화면. **이 기기에서 기억하기**(기본 체크)면 해독 키를 `localStorage`의 `semas-kosmes.key`에 두고
+  다음부터 바로 열린다. 체크를 끄면 그 탭(sessionStorage)에서만 유지. 머리말 **🔒 잠그기**로 키를 지우고 잠근다.
+- 공고 데이터(`data/notices.json`)는 GitHub Actions가 매일 갱신하는 공개 공고라 잠그지 않는다.
+- 비밀번호는 숫자 8자리라 지나가다 보는 사람은 막지만, 파일을 받아 마음먹고 대입하면 몇 시간 안에 풀릴 수 있다.
+- 잠금 이전 커밋(평문 index.html)은 Git 기록에 남아 있다 — 원본을 잃어버렸을 때 여기서 되살린다.
+
+**고칠 때 (원본은 저장소에 올리지 않음 — `.gitignore`의 `*.plain.html`)**
+
+```
+# 1) index.plain.html(원본)을 고친다 — 잠금 없이 브라우저에서 바로 열어 볼 수 있음
+# 2) 암호화된 배포본을 만든다
+BIZ_PW=비밀번호 node tools/lock.mjs index.plain.html index.html
+# 3) index.html만 올린다
+```
+
+- 결과 파일이 이미 있으면 그 salt를 다시 써서, 비밀번호가 같으면 기기에 기억된 키가 계속 맞는다.
+  비밀번호를 바꿀 때는 `--new-salt`를 붙인다(모든 기기에서 새 비밀번호를 한 번 입력).
+- 원본의 표시: 본 스크립트는 `<script data-lock>`, 잠그기 버튼 자리는 머리말 버튼 줄의 `<!--LOCK-BUTTON-->`.
 
 ## 2. 수집 경로
 
@@ -89,6 +115,7 @@ GET  https://www.kosmes.or.kr/fileDown2.do?name=<MSK_TXT>&Rname=<파일명>&path
 
 | 키 | 내용 |
 |---|---|
+| `semas-kosmes.key` | 잠금 해독 키(기억하기 체크 시. 끄면 sessionStorage) — 🔒 잠그기로 삭제 |
 | `sk-feed` | 마지막으로 받은 data/notices.json |
 | `sk-new` / `sk-delta` | 출처별 마지막 갱신에서 새로 올라온 공고 / 증감 |
 | `sk-fav` / `sk-memo` | 관심공고 / 메모 |
@@ -109,3 +136,4 @@ GET  https://www.kosmes.or.kr/fileDown2.do?name=<MSK_TXT>&Rname=<파일명>&path
 - **2026-12-05 v1** — 소진공 사업공고 + 중진공 지원사업(기업마당 경유) 통합 대시보드. GitHub Actions 하루 2회 수집.
   기업마당 대시보드의 필터·검색식·관심·메모·CSV·PWA를 옮기고, 출처·분야·중진공 분야 필터를 새로 둠.
   중진공 누리집 직접 수집은 해외 IP 차단(GitHub·Cloudflare 무료 워커 모두 접속 불가)으로 기업마당 경유로 바꿈.
+- **2026-12-05 v1.1** — 비밀번호 잠금(기업마당 대시보드와 같은 방식·같은 비밀번호). 이 기기에서 기억하기·🔒 잠그기, `tools/lock.mjs`.
