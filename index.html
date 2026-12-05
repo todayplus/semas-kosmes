@@ -120,15 +120,6 @@ html[data-theme=dark] .dd.e{background:#243030;color:#98a5b2}
 .fl{display:flex;flex-direction:column;gap:5px;font-size:13px}
 .fl a{color:var(--pri);font-weight:600}
 .acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:16px}
-.sync{background:var(--card);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);padding:13px 15px;margin:16px 0 0;display:none}
-.sync.on{display:block}
-.sync h3{font-size:13px;font-weight:800;color:var(--pri);margin-bottom:8px}
-.sync .f{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
-.sync input[type=url]{flex:1;min-width:250px;font:inherit;font-size:13px;padding:9px 11px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
-.sync p{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.6}
-.sync code{background:var(--bg);border:1px solid var(--bd);border-radius:4px;padding:1px 5px;font-size:11.5px}
-.sync a{color:var(--pri);font-weight:700}
-.sync label{font-size:12.5px;color:var(--mut);display:flex;align-items:center;gap:5px;cursor:pointer}
 .nb{font-size:12.5px;padding:9px 13px;border-radius:9px;margin:14px 0 0;display:none}
 .nb.on{display:block}
 .nb.ok{background:var(--pri-soft);color:var(--pri)}
@@ -162,12 +153,11 @@ footer{padding:20px 0 calc(38px + env(safe-area-inset-bottom));font-size:11.5px;
 <body>
 <header><div class="wrap">
 <div><h1>소진공·중진공 지원사업 공고 대시보드</h1>
-<div class="sub">소진공 사업공고 <b id="hSem">0</b>건 · 중진공 공지사항 <b id="hKos">0</b>건 — 출처·분야·지역·마감임박 필터와 공고 내용·첨부파일까지 한 화면에서</div>
+<div class="sub">소진공 사업공고 <b id="hSem">0</b>건 · 중진공 지원사업 <b id="hKos">0</b>건 — 출처·분야·지역·마감임박 필터와 공고 내용까지 한 화면에서</div>
 <div class="sub" id="syncLine" style="margin-top:6px"></div></div>
 <div class="hbtns">
 <button class="hbtn inst" id="bInstall" hidden>📲 앱 설치</button>
 <button class="hbtn" id="bReload">↻ 새로 받기</button>
-<button class="hbtn" id="bSync">⚙ 중진공 연결</button>
 <button class="hbtn" id="bCsv">CSV 내려받기</button>
 <button class="hbtn" id="bExp">관심공고 내보내기</button>
 <button class="hbtn" id="bImp">가져오기</button>
@@ -194,8 +184,8 @@ footer{padding:20px 0 calc(38px + env(safe-area-inset-bottom));font-size:11.5px;
 <div id="out"></div>
 </main>
 <footer>
-데이터 출처: 소상공인시장진흥공단(semas.or.kr) 알림마당 › 사업공고 · 중소벤처기업진흥공단(kosmes.or.kr) 알림광장 › 공지사항<br>
-소진공 공고는 하루 두 번(오전 6시·오후 1시) 자동 수집하고, 중진공 공고는 연결한 워커로 받아옵니다.<br>
+데이터 출처: 소상공인시장진흥공단(semas.or.kr) 알림마당 › 사업공고 · 중소벤처기업진흥공단 지원사업(기업마당 bizinfo.go.kr 경유)<br>
+하루 두 번(오전 6시·오후 1시) 자동 수집합니다. 중진공 누리집은 해외 서버 접속을 막아 기업마당에 등록된 중진공 공고를 가져옵니다.<br>
 신청 가능 여부와 최신 내용은 반드시 각 공고 원문에서 확인하세요.
 </footer>
 <script>
@@ -249,90 +239,65 @@ function regionsOf(title,summary){
   for(const [r,re] of REGIONS)if(new RegExp("("+re.source+")\\S{0,4}(도내|시내|지역 소재|소재|관내)").test(head))out.add(r)}
  return [...out];
 }
-const SRCS=["소진공 사업공고","중진공 공지사항","중진공 유관기관"];
+const SRCS=["소진공 사업공고","중진공 지원사업(기업마당)","중진공 공지사항","중진공 유관기관"];
 const norm=arr=>{arr.forEach(d=>{
  d.title=d.title||"";d.summary=d.summary||"";d.files=d.files||[];d.cat=d.cat||"";d.board=d.board||"";
+ d.method=d.method||"";d.contact=d.contact||"";d.applyUrl=d.applyUrl||"";d.agency=d.agency||"";d.dept=d.dept||"";d.seq=d.seq||0;
  d.src=d.org+" "+d.board;d.left=daysLeft(d.end);
  d.field=fieldOf(d.title,d.summary);d.regions=regionsOf(d.title,d.summary);
 });return arr};
 
 /* ===================== 데이터 =====================
-   FEED  : data/notices.json (GitHub Actions가 하루 두 번 수집 — 소진공. 중진공은 해외 IP 차단으로 비어 있을 수 있음)
-   KFEED : 중진공 워커(/kosmes/list) 응답 — 연결한 경우에만
-   두 출처를 합쳐 DATA를 만든다. 마지막으로 받은 값은 localStorage에 두고 다음 방문 때 바로 보여 준다. */
+   data/notices.json — GitHub Actions가 하루 두 번 수집
+    · 소진공 알림마당 › 사업공고
+    · 중진공 지원사업 — 기업마당 경유(중진공 누리집은 해외 IP 접속을 막아 직접 수집 불가)
+    · 중진공 공지사항·유관기관 — 한국 PC에서 수집기를 직접 돌린 경우에만
+   마지막으로 받은 값은 localStorage에 두고 다음 방문 때 바로 보여 준다. */
 let FEED=store.get("feed",null);
-let KFEED=store.get("kfeed",null);
-let CFG=Object.assign({worker:"",auto:true,lastSync:""},store.get("cfg",{}));
-let DETAIL=store.get("detail",{});                 // 중진공 상세(워커가 본문을 못 받은 공고만)
-let NEWMAP=store.get("new",{});                    // {소진공:[id], 중진공:[id]} 마지막 갱신에서 새로 올라온 공고
-let DELTA=store.get("delta",{});                   // {소진공:{at,added,gone:[…]}, 중진공:{…}}
+let NEWMAP=store.get("new",{});                    // {출처:[id]} 마지막 갱신에서 새로 올라온 공고
+let DELTA=store.get("delta",{});                   // {출처:{at,added,gone:[…]}}
 let NEWIDS=new Set();
 let DATA=[];
-function kosmesItems(){
- const fromFeed=(FEED&&FEED.items||[]).filter(d=>d.org==="중진공");
- const feedAt=FEED&&FEED.sources&&FEED.sources.kosmes&&FEED.sources.kosmes.ok?FEED.sources.kosmes.at:"";
- if(KFEED&&Array.isArray(KFEED.items)&&(!fromFeed.length||(KFEED.updatedAt||"")>=feedAt))return KFEED.items;
- return fromFeed;
-}
 function buildData(){
- const sem=(FEED&&FEED.items||[]).filter(d=>d.org==="소진공");
- DATA=norm([...sem,...kosmesItems()].map(d=>({...d})));
- NEWIDS=new Set([...(NEWMAP["소진공"]||[]),...(NEWMAP["중진공"]||[])]);
- $("#hSem").textContent=sem.length.toLocaleString();
+ DATA=norm((FEED&&FEED.items||[]).map(d=>({...d})));
+ NEWIDS=new Set(Object.values(NEWMAP).flat());
+ $("#hSem").textContent=DATA.filter(d=>d.org==="소진공").length.toLocaleString();
  $("#hKos").textContent=DATA.filter(d=>d.org==="중진공").length.toLocaleString();
 }
-/* 한 기관의 목록이 바뀌었을 때: 새로 올라온 공고(NEW)와 내려간 공고(▼)를 기록 */
-function recordChange(org,prevItems,nextItems){
- if(!prevItems||!prevItems.length){NEWMAP[org]=[];return}   // 처음 받을 때는 전부 NEW로 표시하지 않음
- const before=new Set(prevItems.map(d=>d.id)),now=new Set(nextItems.map(d=>d.id));
- const added=nextItems.filter(d=>!before.has(d.id)).map(d=>d.id);
- const gone=norm(prevItems.filter(d=>!now.has(d.id)).map(d=>({...d}))).map(d=>({src:d.src,field:d.field,regions:d.regions,cat:d.cat}));
- NEWMAP[org]=added;
- DELTA[org]={at:new Date().toISOString(),added:added.length,gone};
+/* 새로 받은 데이터를 출처별로 비교해 새로 올라온 공고(NEW)와 내려간 공고(▼)를 기록 */
+function recordChanges(prevItems,nextItems){
+ if(!prevItems||!prevItems.length){NEWMAP={};DELTA={};store.set("new",NEWMAP);store.set("delta",DELTA);return}   // 처음 받을 때는 NEW 표시 안 함
+ const P=norm(prevItems.map(d=>({...d}))),N=norm(nextItems.map(d=>({...d})));
+ const at=new Date().toISOString();
+ for(const src of uniq([...P,...N].map(d=>d.src))){
+  const pv=P.filter(d=>d.src===src),nx=N.filter(d=>d.src===src);
+  const before=new Set(pv.map(d=>d.id)),now=new Set(nx.map(d=>d.id));
+  /* 처음 생긴 출처는 전부 NEW로 표시하지 않음 */
+  const added=pv.length?nx.filter(d=>!before.has(d.id)).map(d=>d.id):[];
+  const gone=pv.filter(d=>!now.has(d.id)).map(d=>({src:d.src,field:d.field,regions:d.regions,cat:d.cat}));
+  NEWMAP[src]=added;
+  DELTA[src]={at,added:added.length,gone};
+ }
  store.set("new",NEWMAP);store.set("delta",DELTA);
 }
 
-/* ===================== 요청 공통 ===================== */
+/* ===================== 요청 ===================== */
 const sleep=ms=>new Promise(res=>setTimeout(res,ms));
 const errText=e=>(e&&e.message)||String(e);
-async function getJSON(url,init,opt){
- const o=Object.assign({tries:3,wait:2000,timeout:40000,onRetry:null,who:"서버"},opt||{});
- let last,used=0;
- for(let n=1;n<=o.tries;n++){
-  used=n;
-  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),o.timeout);
-  let retry=true;
+async function getJSON(url,tries,timeout){
+ let last;
+ for(let n=1;n<=tries;n++){
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),timeout);
   try{
    let r;
-   try{r=await fetch(url,Object.assign({},init,{signal:ac.signal}))}
-   catch(e){throw new Error(e.name==="AbortError"?`응답 시간 초과(${Math.round(o.timeout/1000)}초)`
-     :"네트워크 연결 실패 — 주소 오타, 인터넷 연결, 브라우저 차단(CORS)을 확인하세요 ("+errText(e)+")")}
-   const txt=await r.text();
-   let j=null;try{j=JSON.parse(txt)}catch(_){}
-   if(!j){
-    if(r.status>=400&&r.status<500&&r.status!==408&&r.status!==429)retry=false;
-    const t=(txt.match(/<title[^>]*>([^<]*)<\/title>/i)||[])[1];
-    throw new Error(`HTTP ${r.status} · JSON이 아닌 응답`+(t?` (“${t.trim()}”)`:"")+(r.status===404?" — 주소나 경로가 맞는지 확인하세요":""));
-   }
-   if(!r.ok||j.error){
-    if(r.status>=400&&r.status<500&&r.status!==408&&r.status!==429)retry=false;
-    const why=[j.error,j.detail,j.message].filter(Boolean).map(String).join(" · ");
-    const up=(String(j.detail||"").match(/^(\d{3})\b/)||[])[1];
-    const UP={"000":"워커가 중진공 서버에 접속하지 못함 — 중진공의 해외·클라우드 IP 차단 가능성",
-     "403":"중진공이 워커 요청을 거부(403) — 클라우드 IP 차단 가능성","429":"요청 한도 초과(429) — 잠시 후 다시 시도",
-     "500":"중진공 서버 내부 오류(500)","502":"중진공 서버 게이트웨이 오류(502)","503":"중진공 서버 일시 중단(503)",
-     "504":"중진공 서버 응답 시간 초과(504)","522":"중진공 서버가 워커 접속에 응답하지 않음(522)"};
-    throw new Error(`HTTP ${r.status}`+(why?` · 응답: ${why}`:"")+(up&&UP[up]?" — "+UP[up]:""));
-   }
-   return j;
-  }catch(e){
-   last=e;
-   if(!retry||n>=o.tries)break;
-   if(o.onRetry)o.onRetry(n+1,o.tries,e);
-   await sleep(o.wait*n);
-  }finally{clearTimeout(tm)}
+   try{r=await fetch(url,{cache:"no-store",signal:ac.signal})}
+   catch(e){throw new Error(e.name==="AbortError"?`응답 시간 초과(${Math.round(timeout/1000)}초)`:"네트워크 연결 실패 ("+errText(e)+")")}
+   if(!r.ok)throw new Error("HTTP "+r.status);
+   return await r.json();
+  }catch(e){last=e;if(n<tries)await sleep(1500*n)}
+  finally{clearTimeout(tm)}
  }
- const err=new Error(errText(last));err.tries=used;throw err;
+ throw last;
 }
 
 /* ===================== 갱신 ===================== */
@@ -344,89 +309,27 @@ function banner(msg,kind){
 }
 const fmtAt=iso=>{const t=iso?new Date(iso):null;return t&&!isNaN(t)?t.toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"-"};
 function syncLine(){
- const s=FEED&&FEED.sources||{};
- const sem=s.semas?(s.semas.ok?`소진공 ${fmtAt(s.semas.at)} 수집`:`소진공 수집 실패(직전 데이터 사용)`):"소진공 데이터 없음";
- const kos=CFG.worker
-  ?(KFEED?`중진공 ${fmtAt(KFEED.updatedAt)} 워커 수집`+(CFG.auto?" · 12시간마다 자동":""):"중진공 워커 연결됨 — 아직 받지 않음")
-  :(kosmesItems().length?`중진공 ${fmtAt(s.kosmes&&s.kosmes.at)} 수집`:"중진공 미연결 — ⚙ 중진공 연결에서 워커 주소를 넣으면 함께 보입니다");
- $("#syncLine").textContent=sem+" · "+kos;
+ if(!FEED){$("#syncLine").textContent="공고 데이터를 받는 중입니다…";return}
+ const s=FEED.sources||{};
+ const one=(k,lab)=>!s[k]||s[k].skipped||s[k].ok?"":` · ${lab} 수집 실패(직전 데이터 사용)`;
+ $("#syncLine").textContent=`${fmtAt(FEED.updatedAt)} 수집 · 하루 두 번(오전 6시·오후 1시) 자동 갱신`
+  +one("semas","소진공")+one("bizkosmes","중진공(기업마당)");
 }
-/* data/notices.json — 같은 주소에서 받으므로 워커가 필요 없다 */
 async function loadFeed(manual){
  try{
-  const j=await getJSON(DATA_URL+"?t="+Date.now(),{cache:"no-store"},{tries:2,timeout:25000});
+  const j=await getJSON(DATA_URL+"?t="+Date.now(),2,25000);
   if(!Array.isArray(j.items))throw new Error("데이터 형식이 올바르지 않습니다");
-  if(FEED&&FEED.updatedAt===j.updatedAt){if(manual)banner("소진공 공고는 이미 최신입니다 ("+fmtAt(j.updatedAt)+" 수집).");return}
-  const prevSem=FEED?(FEED.items||[]).filter(d=>d.org==="소진공"):null;
-  recordChange("소진공",prevSem,j.items.filter(d=>d.org==="소진공"));
+  if(FEED&&FEED.updatedAt===j.updatedAt){if(manual)banner("이미 최신입니다 ("+fmtAt(j.updatedAt)+" 수집).");return}
+  recordChanges(FEED&&FEED.items,j.items);
   FEED=j;
   if(!store.set("feed",j))console.warn("저장 공간이 부족해 이번 데이터는 저장하지 않았습니다");
   buildData();buildFilters();render();syncLine();
-  const n=(NEWMAP["소진공"]||[]).length;
-  if(manual||n)banner(`소진공 공고를 새로 받았습니다 — ${j.items.filter(d=>d.org==="소진공").length}건`+(n?` (신규 ${n}건)`:""));
+  const n=NEWIDS.size;
+  if(manual||n)banner(`공고를 새로 받았습니다 — ${j.items.length}건`+(n?` (신규 ${n}건)`:""));
  }catch(e){
   if(!FEED)$("#summ").textContent="공고 데이터를 불러오지 못했습니다: "+errText(e);
-  banner("소진공 데이터 받기 실패: "+errText(e)+(FEED?" — 마지막으로 받은 데이터로 보여 줍니다.":""),"err");
+  banner("공고 데이터 받기 실패: "+errText(e)+(FEED?" — 마지막으로 받은 데이터로 보여 줍니다.":""),"err");
  }
-}
-const api=p=>CFG.worker.replace(/\/+$/,"")+p;
-/* 중진공 — 워커 /kosmes/list 1회 요청(목록+본문+첨부) */
-async function syncKosmes(manual){
- if(!CFG.worker){if(manual)openSync();return}
- const btn=$("#bSync");btn.textContent="중진공 받는 중…";btn.disabled=true;
- try{
-  const j=await getJSON(api("/kosmes/list"+(manual?"?fresh=1":"")),{cache:"no-store"},
-   {onRetry:(n,t)=>{btn.textContent=`재시도 ${n-1}/${t-1}…`}});
-  if(!Array.isArray(j.items))throw new Error("응답에 items 가 없습니다 — 중진공용 워커 주소가 맞는지 확인하세요");
-  if(!j.items.length)throw new Error("수신 0건 — 중진공 목록 형식이 바뀌었을 수 있습니다");
-  recordChange("중진공",kosmesItems(),j.items);
-  KFEED=j;store.set("kfeed",j);
-  CFG.lastSync=new Date().toISOString();store.set("cfg",CFG);
-  buildData();buildFilters();render();
-  const n=(NEWMAP["중진공"]||[]).length;
-  banner(`중진공 공고를 받았습니다 — ${j.items.length}건`+(n?` (신규 ${n}건)`:""));
- }catch(e){
-  banner("중진공 갱신 실패"+(e.tries>1?`(${e.tries}회 시도)`:"")+": "+errText(e)+" — 화면은 마지막 데이터로 계속 동작합니다.","err");
- }finally{btn.textContent="⚙ 중진공 연결";btn.disabled=false;syncLine()}
-}
-/* 워커가 본문을 다 못 받은 공고(하위 요청 한도)는 모달을 열 때 1건씩 */
-async function loadDetail(id){
- if(!CFG.worker)return;
- try{
-  const j=await getJSON(api("/kosmes/detail?id="+encodeURIComponent(id)),{},{tries:2});
-  DETAIL[id]={summary:j.summary||"",files:j.files||[],loaded:1};store.set("detail",DETAIL);HAY=new WeakMap();
-  if(bd.classList.contains("on"))openDetail(id);
- }catch(e){const p=bd.querySelector("#dLoad");if(p)p.textContent="내용을 불러오지 못했습니다("+errText(e)+"). 공고 원문에서 확인하세요."}
-}
-function openSync(){
- const box=$("#syncBox");
- box.querySelectorAll(".sync").forEach(x=>x.remove());
- const el=document.createElement("div");el.className="sync on";
- el.innerHTML=`<h3>중진공 연결 (Cloudflare 워커)</h3>
-  <div class="f">
-   <input type="url" id="wk" placeholder="https://kosmes-feed.내계정.workers.dev" value="${esc(CFG.worker)}">
-   <button class="btn pri" id="wkSave">저장 후 받기</button>
-   <button class="btn" id="wkTest">연결 확인</button>
-   <button class="btn" id="wkClose">닫기</button>
-  </div>
-  <div class="f" style="margin-top:9px">
-   <label><input type="checkbox" id="wkAuto" ${CFG.auto?"checked":""}> 12시간마다 자동으로 받기 (화면을 열 때 12시간이 지났으면 수집)</label>
-  </div>
-  <p>중진공 누리집은 해외 서버 접속을 막아서 GitHub 자동 수집으로는 받을 수 없습니다. 그래서 중진공만 Cloudflare 워커로 받아 옵니다.
-  배포: Cloudflare → Workers &amp; Pages → Create → Worker → <a href="${REPO}/blob/main/worker.js" target="_blank" rel="noopener"><code>worker.js</code></a> 내용을 붙여넣고 Deploy → 발급된 주소를 위에 입력.
-  관심공고·메모는 갱신과 상관없이 그대로 남습니다.</p>`;
- box.appendChild(el);
- $("#wkSave").onclick=()=>{CFG.worker=$("#wk").value.trim();CFG.auto=$("#wkAuto").checked;store.set("cfg",CFG);syncLine();
-  if(CFG.worker){el.remove();syncKosmes(true)}else banner("워커 주소를 지웠습니다. 중진공은 마지막으로 받은 데이터로 보여 줍니다.")};
- $("#wkAuto").onchange=e=>{CFG.auto=e.target.checked;store.set("cfg",CFG);syncLine()};
- $("#wkClose").onclick=()=>el.remove();
- $("#wkTest").onclick=async()=>{
-  const u=$("#wk").value.trim();if(!u)return banner("워커 주소를 입력하세요.","err");
-  const b=$("#wkTest");b.textContent="확인 중…";
-  try{const j=await getJSON(u.replace(/\/+$/,"")+"/kosmes/list",{cache:"no-store"},{onRetry:(n,t)=>{b.textContent=`재시도 ${n-1}/${t-1}…`}});
-   banner(Array.isArray(j.items)?`연결 정상 — 중진공 공고 ${j.items.length}건 확인`:"응답이 올바르지 않습니다: 중진공용 워커 주소가 맞는지 확인하세요",Array.isArray(j.items)?"ok":"err");
-  }catch(e){banner("연결 실패"+(e.tries>1?`(${e.tries}회 시도)`:"")+": "+errText(e),"err")}finally{b.textContent="연결 확인"}
- };
 }
 
 /* ===================== 상태 ===================== */
@@ -457,9 +360,9 @@ const cnt=(k,v)=>DATA.filter(d=>k==="region"?d.regions.includes(v):d[k]===v).len
 function buildFilters(){
  const cats=uniq(DATA.map(d=>d.cat).filter(Boolean)).sort((a,b)=>cnt("cat",b)-cnt("cat",a));
  const ROWS=[
-  ["출처","src",SRCS.filter(v=>cnt("src",v)||v.startsWith("중진공 공지"))],
+  ["출처","src",SRCS.filter((v,i)=>cnt("src",v)||i<2)],
   ["분야","field",FIELD_LIST.filter(v=>cnt("field",v))],
-  ...(cats.length?[["중진공 분류","cat",cats]]:[]),
+  ...(cats.length?[["중진공 분야","cat",cats]]:[]),
   ["지역","region",REG.filter(v=>cnt("region",v))],
   ["기간","due",DUE.map(d=>d[0])]
  ];
@@ -546,9 +449,9 @@ function qHint(){const el=$("#qhint");const Q=qExpr();
 let HAY=new WeakMap();
 function hayOf(d){
  let h=HAY.get(d);
- if(h===undefined){const ex=DETAIL[d.id]||{};
-  h=[d.title,d.src,d.field,d.cat,d.badge,d.summary||ex.summary,d.regions.join(" "),
-   (d.files.length?d.files:(ex.files||[])).map(f=>f.name).join(" ")]
+ if(h===undefined){
+  h=[d.title,d.src,d.field,d.cat,d.badge,d.agency,d.summary,d.method,d.contact,d.regions.join(" "),
+   d.files.map(f=>f.name).join(" ")]
    .filter(Boolean).join(" ").toLowerCase().replace(/\s+/g,"");   // 띄어쓰기 무시: '온라인판로' = '온라인 판로'
   HAY.set(d,h)}
  return h;
@@ -588,7 +491,8 @@ const SORT={
 };
 
 /* ===================== 화면 ===================== */
-const periodLabel=d=>d.org==="소진공"?"신청":"기간";
+const isNotice=d=>d.board==="공지사항"||d.board==="유관기관";
+const periodLabel=d=>isNotice(d)?"기간":"신청";
 function ddBadge(d){
  if(d.left==null)return `<span class="dd e">기간확인</span>`;
  if(d.left<0)return `<span class="dd e">마감</span>`;
@@ -598,7 +502,7 @@ function ddBadge(d){
 }
 const cls=d=>d.left==null?"":d.left<0?"dend":d.left<=3?"d0":d.left<=7?"d7":"dx";
 function itemHTML(d){
- const memo=MEMO[d.id],nf=(d.files.length||(DETAIL[d.id]&&DETAIL[d.id].files||[]).length);
+ const memo=MEMO[d.id],nf=d.files.length;
  return `<article class="item ${cls(d)}" data-id="${esc(d.id)}">
  ${ddBadge(d)}
  <button class="star ${FAV.has(d.id)?"on":""}" data-fav="${esc(d.id)}" title="관심공고">${FAV.has(d.id)?"★":"☆"}</button>
@@ -627,14 +531,14 @@ function statsHTML(list){
  const dTxt=D&&(D.added||D.gone)?`<span class="dl2"><span class="up">▲${D.added}</span> <span class="dn">▼${D.gone}</span></span>`:"";
  const dTip=D?`마지막 갱신(${new Date(D.at).toLocaleDateString("ko-KR")}) 기준\n새로 올라온 공고 ${D.added}건 · 내려간 공고 ${D.gone}건`:"";
  const sem=list.filter(d=>d.org==="소진공").length,kos=list.filter(d=>d.org==="중진공").length;
- const onSrc=v=>S.src.length===1&&S.src[0].startsWith(v)||(v==="중진공"&&S.src.length===2&&S.src.every(x=>x.startsWith("중진공")));
+ const onSrc=v=>S.src.length>0&&S.src.every(x=>x.startsWith(v));
  return [["공고",list.length.toLocaleString()+"건","",dTxt,dTip||"현재 조건에 맞는 공고 수"],
   ["신청 가능",open.toLocaleString()+"건","open","","마감일이 지나지 않은 공고(시작 예정 포함)\n누르면 '진행중'만 보기"],
   ["7일 내 마감",n(7)+"건","d7","","오늘부터 7일 안에 끝나는 공고"],
   ["3일 내 마감",n(3)+"건","d3","","오늘부터 3일 안에 끝나는 공고"],
   ["관심공고",FAV.size+"건","fav","","★ 표시한 공고 (누르면 관심공고만 보기)"],
   ["소진공",sem+"건","sem","","소상공인시장진흥공단 사업공고\n누르면 소진공만 보기"],
-  ["중진공",kos+"건","kos","",CFG.worker||kos?"중소벤처기업진흥공단 공지사항\n누르면 중진공만 보기":"⚙ 중진공 연결에서 워커를 연결하면 보입니다"]]
+  ["중진공",kos+"건","kos","","중소벤처기업진흥공단 지원사업(기업마당 경유)\n누르면 중진공만 보기"]]
   .map(([l,v,a,x,tip])=>`<div class="stat ${a==="d3"||a==="d7"?"hot":""} ${a==="sem"?"sem":a==="kos"?"kos":""} ${(a==="sem"&&onSrc("소진공"))||(a==="kos"&&onSrc("중진공"))||(a==="fav"&&S.fav)||(a&&S.due.length===1&&S.due[0]===a)?"on":""}" data-act="${a}"${tip?` data-tip="${esc(tip)}"`:""}><b>${v}${x}</b><span>${l}</span></div>`).join("");
 }
 function summaryHTML(list){
@@ -643,7 +547,7 @@ function summaryHTML(list){
  if(S.src.length)cond.push(S.src.join("·"));
  if(S.region.length)cond.push(S.region.join("·")+(S.natl?"(전국 공고 포함)":""));
  if(S.field.length)cond.push(S.field.join("·")+" 분야");
- if(S.cat.length)cond.push("중진공 "+S.cat.join("·"));
+ if(S.cat.length)cond.push("중진공 "+S.cat.join("·")+" 분야");
  if(S.due.length)cond.push(S.due.map(dueLabel).join("·"));
  if(S.fav)cond.push("관심공고");
  if(S.q.trim())cond.push(`“${S.q.trim()}” 검색`);
@@ -699,25 +603,24 @@ function render(){
 const bd=document.createElement("div");bd.className="bd";document.body.appendChild(bd);
 function openDetail(id){
  const d=DATA.find(x=>x.id===id);if(!d)return;
- const ex=DETAIL[id]||{};
- const body=d.summary||ex.summary||"";
- const files=d.files.length?d.files:(ex.files||[]);
- if(d.org==="중진공"&&!body&&!ex.loaded)loadDetail(id);
- const sem=d.org==="소진공";
- const dl=[["출처",d.src],["분야",d.field+(d.cat?` · 중진공 분류: ${d.cat}`:"")],
-  [sem?"신청기간":"사업(게시)기간",(d.start||"-")+" ~ "+(d.end||"-")+(d.left!=null?(d.left<0?" (마감)":d.start&&d.start>TODAY?" (시작 예정)":` (D-${d.left})`):"")],
-  ["대상지역",d.regions.length?d.regions.join(", "):"지정 없음(전국)"],["처음 수집",d.first||""]]
+ const sem=d.org==="소진공",biz=d.board==="지원사업(기업마당)",notice=isNotice(d);
+ const dl=[["출처",d.src],["분야",d.field+(d.cat?` · ${biz?"기업마당 분류":"중진공 분류"}: ${d.cat}`:"")],
+  ["소관·수행기관",[d.dept,d.agency].filter(Boolean).join(" · ")],
+  [notice?"사업(게시)기간":"신청기간",(d.start||"-")+" ~ "+(d.end||"-")+(d.left!=null?(d.left<0?" (마감)":d.start&&d.start>TODAY?" (시작 예정)":` (D-${d.left})`):"")],
+  ["대상지역",d.regions.length?d.regions.join(", "):"지정 없음(전국)"],["신청방법",d.method],["문의처",d.contact],["처음 수집",d.first||""]]
   .filter(([,v])=>v).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+ const origin=sem?"소상공인24 공고 원문":biz?"기업마당 공고 원문":"중진공 공고 원문";
  bd.innerHTML=`<div class="modal" role="dialog" aria-modal="true">
  <div class="mh"><h2>${esc(d.title)}</h2><button class="x" data-close aria-label="닫기">&times;</button></div>
  <dl class="dl">${dl}</dl>
- <div class="sec"><h3>${sem?"공고 요약":"공고 내용"}</h3>${body?`<p>${esc(body)}</p>`
-   :`<p id="dLoad" style="color:var(--mut)">${CFG.worker&&!sem?"공고 내용을 불러오는 중입니다…":"공고 원문에서 확인하세요."}</p>`}
+ <div class="sec"><h3>${sem?"공고 요약":biz?"사업개요":"공고 내용"}</h3>${d.summary?`<p>${esc(d.summary)}</p>`:`<p style="color:var(--mut)">공고 원문에서 확인하세요.</p>`}
   ${sem?`<p class="hint">소진공 사업공고는 소상공인24에서 접수합니다. 공고문 전문·첨부파일·신청은 원문에서 확인하세요.</p>`:""}</div>
- ${files.length?`<div class="sec"><h3>첨부파일</h3><div class="fl">${files.map(f=>`<a href="${esc(f.url)}" target="_blank" rel="noopener">📎 ${esc(f.name)}</a>`).join("")}</div></div>`:""}
+ ${d.files.length?`<div class="sec"><h3>첨부파일</h3><div class="fl">${d.files.map(f=>`<a href="${esc(f.url)}" target="_blank" rel="noopener">📎 ${esc(f.name)}</a>`).join("")}</div>
+  ${biz?`<p class="hint">기업마당은 첨부파일을 공고 페이지에서만 내려받을 수 있습니다 — 누르면 공고 페이지가 열립니다.</p>`:""}</div>`:""}
  <div class="sec"><h3>메모</h3><textarea id="memo" rows="3" style="width:100%;font:inherit;font-size:13.5px;padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)" placeholder="검토 메모 (자동 저장)">${esc(MEMO[d.id]||"")}</textarea></div>
  <div class="acts">
-  <a class="btn pri" href="${esc(d.url)}" target="_blank" rel="noopener">${sem?"소상공인24 공고 원문":"중진공 공고 원문"}</a>
+  <a class="btn pri" href="${esc(d.url)}" target="_blank" rel="noopener">${origin}</a>
+  ${d.applyUrl?`<a class="btn" href="${esc(d.applyUrl)}" target="_blank" rel="noopener">온라인 신청 사이트</a>`:""}
   <button class="btn" data-fav="${esc(d.id)}">${FAV.has(d.id)?"★ 관심 해제":"☆ 관심 등록"}</button>
   <button class="btn" data-copy="${esc(d.url)}">링크 복사</button>
  </div></div>`;
@@ -744,7 +647,7 @@ $("#stats").addEventListener("click",e=>{
  const s=e.target.closest(".stat");if(!s)return;
  const a=s.dataset.act;if(!a)return;
  if(a==="fav")S.fav=!S.fav;
- else if(a==="sem"||a==="kos"){const want=SRCS.filter(x=>x.startsWith(a==="sem"?"소진공":"중진공"));
+ else if(a==="sem"||a==="kos"){const want=SRCS.filter(x=>x.startsWith(a==="sem"?"소진공":"중진공")&&DATA.some(d=>d.src===x));
   S.src=S.src.length===want.length&&want.every(x=>S.src.includes(x))?[]:want}
  else S.due=S.due.includes(a)?[]:[a];
  S.page=1;render();
@@ -759,14 +662,12 @@ $("#bTheme").onclick=()=>{
  store.set("theme",dark?"light":"dark");render();
 };
 $("#bReload").onclick=async()=>{const b=$("#bReload");b.disabled=true;b.textContent="받는 중…";
- try{await Promise.all([loadFeed(true),CFG.worker?syncKosmes(true):null])}finally{b.disabled=false;b.textContent="↻ 새로 받기"}};
-$("#bSync").onclick=openSync;
+ try{await loadFeed(true)}finally{b.disabled=false;b.textContent="↻ 새로 받기"}};
 $("#bCsv").onclick=()=>{
- const H=["공고명","출처","분야","중진공 분류","시작","종료","D-day","대상지역","내용","첨부파일","공고원문","메모"];
+ const H=["공고명","출처","분야","중진공 분야","수행기관","시작","종료","D-day","대상지역","내용","신청방법","문의처","온라인신청","첨부파일","공고원문","메모"];
  const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""').replace(/\r?\n/g," ")+'"';
- const rows=CUR.map(d=>{const e=DETAIL[d.id]||{};const fs=d.files.length?d.files:(e.files||[]);
-  return [d.title,d.src,d.field,d.cat,d.start,d.end,d.left==null?"":d.left,d.regions.join("/"),
-   d.summary||e.summary||"",fs.map(f=>f.name+" "+f.url).join(" | "),d.url,MEMO[d.id]||""].map(q).join(",")});
+ const rows=CUR.map(d=>[d.title,d.src,d.field,d.cat,d.agency,d.start,d.end,d.left==null?"":d.left,d.regions.join("/"),
+   d.summary,d.method,d.contact,d.applyUrl,d.files.map(f=>f.name).join(" | "),d.url,MEMO[d.id]||""].map(q).join(","));
  const blob=new Blob(["﻿"+[H.map(q).join(","),...rows].join("\r\n")],{type:"text/csv;charset=utf-8"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
  a.download=`소진공중진공공고_${CUR.length}건_${TODAY}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -788,11 +689,7 @@ $("#bImp").onclick=()=>{
 
 /* ===================== 시작 ===================== */
 buildData();buildFilters();render();syncLine();
-if(navigator.onLine!==false){
- loadFeed(false);
- if(CFG.worker&&CFG.auto){const last=CFG.lastSync?Date.parse(CFG.lastSync):0;
-  if(!last||Date.now()-last>=432e5)syncKosmes(false)}
-}
+if(navigator.onLine!==false)loadFeed(false);
 if(FOCUS_Q)setTimeout(()=>{const q=$("#q");q.scrollIntoView({block:"center"});q.focus()},250);
 
 /* ===================== 앱 설치(PWA) ===================== */
@@ -832,7 +729,7 @@ function installGuide(){
    lead:"앱 스토어 없이 홈 화면 아이콘으로 바로 여는 앱이 됩니다. 주소창 없이 전체 화면으로 열립니다.",
    steps:[safari?"화면 아래(아이패드는 위)의 공유 버튼 <b>⬆︎</b>을 누릅니다.":"주소창 옆 공유 버튼 <b>⬆︎</b>을 누릅니다. 메뉴에 '홈 화면에 추가'가 없으면 Safari에서 여세요.",
     "메뉴를 위로 밀어 <b>'홈 화면에 추가'</b>를 누릅니다.",`오른쪽 위 <b>'추가'</b>를 누르면 홈 화면에 '${APPNAME}' 아이콘이 생깁니다.`],
-   note:"아이폰에서는 Safari에 저장한 관심공고·메모·워커 주소가 설치한 앱으로 넘어가지 않을 수 있습니다. Safari에서 <b>관심공고 내보내기</b>로 파일을 받아 두고, 앱에서 <b>가져오기</b>로 옮기세요. 워커 주소는 앱의 ⚙ 중진공 연결에 한 번 더 넣어 주세요.",
+   note:"아이폰에서는 Safari에 저장한 관심공고·메모가 설치한 앱으로 넘어가지 않을 수 있습니다. Safari에서 <b>관심공고 내보내기</b>로 파일을 받아 두고, 앱에서 <b>가져오기</b>로 옮기세요.",
    acts:copy};
  }
  if(MAC_SAFARI)return {t:"Mac Dock에 추가",lead:"Safari 창과 따로 열리는 앱이 됩니다. (macOS Sonoma 이상)",
@@ -895,8 +792,7 @@ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
  });
 }
 addEventListener("offline",()=>banner("오프라인입니다 — 마지막으로 받은 공고로 계속 볼 수 있습니다. 첨부·원문은 연결 후 열립니다."));
-addEventListener("online",()=>{banner("다시 연결되었습니다.");loadFeed(false);
- if(CFG.worker&&CFG.auto&&(!CFG.lastSync||Date.now()-Date.parse(CFG.lastSync)>=432e5))syncKosmes(false)});
+addEventListener("online",()=>{banner("다시 연결되었습니다.");loadFeed(false)});
 </script>
 </body>
 </html>

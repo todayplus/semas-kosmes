@@ -14,10 +14,15 @@
  *
  * 한 기관 수집이 실패하면 그 기관은 직전 데이터를 그대로 두고 sources.<기관>.error 에 원인을 남긴다.
  *
- * ⚠ 중진공은 해외 IP 접속을 막는다(GitHub 서버에서 TCP 연결 시간 초과). 그래서 Actions에서는 SKIP=kosmes 로
- *   건너뛰고, 대시보드가 Cloudflare 워커(worker.js)로 받아 온다. 한국 PC에서 `node tools/collect.mjs`를
- *   직접 실행하면 두 기관을 모두 수집해 data/notices.json에 넣는다.
+ *  · 중진공 지원사업(기업마당 경유)  GET https://www.bizinfo.go.kr/sii/siia/selectSIIA200ExcelDownload.do?1=1&schEndAt=N
+ *      기업마당 진행중 공고 엑셀에서 '사업수행기관'에 중소벤처기업진흥공단이 들어간 공고만 골라,
+ *      공고마다 상세 페이지(사업개요·신청방법·문의처·신청사이트·첨부 이름)를 읽는다.
+ *
+ * ⚠ 중진공 누리집(kosmes.or.kr)은 해외 IP 접속을 막는다 — GitHub 서버(미국)·Cloudflare 무료 워커(홍콩) 모두
+ *   TCP 연결 시간 초과. 그래서 Actions에서는 SKIP=kosmes 로 중진공 공지사항 직접 수집을 건너뛰고 기업마당 경유로 받는다.
+ *   한국 PC에서 `node tools/collect.mjs`를 직접 실행하면 중진공 공지사항까지 함께 수집한다.
  */
+import zlib from "node:zlib";
 import fs from "node:fs";
 
 const OUT = new URL("../data/notices.json", import.meta.url);
@@ -61,6 +66,94 @@ async function fetchText(url, init = {}, tries = 3) {
   const why = last && last.name === "AbortError" ? "응답 시간 초과"
     : [last && last.message, last && last.cause && (last.cause.code || last.cause.message)].filter(Boolean).join(" · ") || String(last);
   throw new Error(`${url.replace(/\?.*$/, "")} — ${why}`);
+}
+
+async function fetchBuf(url, tries = 3) {
+  let last;
+  for (let i = 1; i <= tries; i++) {
+    try {
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 60000);
+      const r = await fetch(url, { signal: ac.signal, headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9" } });
+      clearTimeout(tm);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return Buffer.from(await r.arrayBuffer());
+    } catch (e) { last = e; if (i < tries) await sleep(2000 * i); }
+  }
+  throw new Error(`${url.replace(/\?.*$/, "")} — ${(last && (last.cause && last.cause.code || last.message)) || last}`);
+}
+
+/* ---------- 중진공 지원사업 — 기업마당 경유 ---------- */
+const BIZ = "https://www.bizinfo.go.kr";
+/* 기업마당 엑셀은 '스트리밍 ZIP'(로컬 헤더의 크기가 0) → 끝의 중앙 디렉터리에서 위치·크기를 읽는다 */
+export function unzipEntry(buf, want) {
+  let e = buf.length - 22;
+  while (e > 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+  if (e <= 0) throw new Error("ZIP 형식이 아님");
+  const n = buf.readUInt16LE(e + 10);
+  let p = buf.readUInt32LE(e + 16);
+  for (let i = 0; i < n; i++) {
+    const method = buf.readUInt16LE(p + 10), comp = buf.readUInt32LE(p + 20);
+    const fl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), off = buf.readUInt32LE(p + 42);
+    const name = buf.slice(p + 46, p + 46 + fl).toString("utf8");
+    if (name === want) {
+      const s = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28);
+      const data = buf.slice(s, s + comp);
+      return (method === 0 ? data : zlib.inflateRawSync(data)).toString("utf8");
+    }
+    p += 46 + fl + xl + cl;
+  }
+  throw new Error(want + " 없음");
+}
+/* sheet1.xml → 행 배열. 기업마당 엑셀은 inlineStr(<is><t>…</t></is>)을 쓴다 */
+export function sheetRows(xml) {
+  return (xml.match(/<row\b[\s\S]*?<\/row>/g) || [])
+    .map(r => [...r.matchAll(/<c\b[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)].map(m => dec((m[1] || "").replace(/<[^>]+>/g, "")).trim()));
+}
+/* 상세: <span class="s_title">라벨</span><div class="txt">…</div> */
+export function parseBizDetail(html) {
+  const block = label => {
+    const m = html.match(new RegExp('<span class="s_title">\\s*' + label + '\\s*</span>\\s*<div class="txt">([\\s\\S]*?)</div>\\s*</li>'));
+    return m ? m[1] : "";
+  };
+  const fileSeg = (html.match(/<div class="attached_file_list"[\s\S]*?<\/ul>/) || [""])[0];
+  return {
+    summary: clip(bodyText(block("사업개요")), 2500),
+    method: txt(block("사업신청 방법")),
+    contact: txt(block("문의처")),
+    applyUrl: dec((block("사업신청 사이트").match(/href="(https?:[^"]+)"/) || [])[1] || ""),
+    fileNames: [...fileSeg.matchAll(/class="file_name">([^<]+)</g)].map(m => dec(m[1]).trim()),
+  };
+}
+const ymd = s => { const d = String(s || "").replace(/\D/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
+async function collectBizKosmes(prevMap) {
+  const xml = unzipEntry(await fetchBuf(`${BIZ}/sii/siia/selectSIIA200ExcelDownload.do?1=1&schEndAt=N`), "xl/worksheets/sheet1.xml");
+  const rows = sheetRows(xml);
+  const head = rows[0] || [];
+  if (head[2] !== "사업수행기관" || head[4] !== "공고명") throw new Error("기업마당 엑셀 열 구성이 바뀜: " + head.join("/"));
+  const mine = rows.slice(1).filter(r => /중소벤처기업진흥공단|중진공/.test(r[2] || ""));
+  const items = [];
+  for (const r of mine) {
+    const url = r[8] || "";
+    const pid = (url.match(/pblancId=(PBLN_\d+)/) || [])[1];
+    if (!pid) continue;
+    const id = "B" + pid.replace(/^PBLN_0*/, "");
+    const detailUrl = `${BIZ}/sii/siia/selectSIIA200Detail.do?pblancId=${pid}`;
+    let d = null;
+    try { await sleep(300); d = parseBizDetail(await fetchText(detailUrl)); }
+    catch (e) { console.warn("기업마당 상세 실패", pid, e.message); }
+    const prev = prevMap.get(id) || {};
+    items.push({
+      id, org: "중진공", board: "지원사업(기업마당)", title: txt(r[4]), cat: r[3] || "",
+      dept: r[1] || "", agency: r[2] || "",
+      start: ymd(r[5]), end: ymd(r[6]), reg: ymd(r[7]),
+      summary: d ? d.summary : prev.summary || "", method: d ? d.method : prev.method || "",
+      contact: d ? d.contact : prev.contact || "", applyUrl: d ? d.applyUrl : prev.applyUrl || "",
+      /* 첨부는 기업마당이 내려받기 토큰을 요구(토큰 없이 403) → 이름만 두고 공고 페이지로 연결 */
+      files: d ? d.fileNames.map(name => ({ name, url: detailUrl })) : prev.files || [],
+      url: detailUrl, seq: +pid.replace(/\D/g, "") || 0,
+    });
+  }
+  return { items, total: rows.length - 1 };
 }
 
 /* ---------- 소진공 사업공고 ---------- */
@@ -152,10 +245,16 @@ const prevMap = new Map((prev.items || []).map(d => [d.id, d]));
 const sources = {};
 const parts = [];
 const SKIP = new Set(String(process.env.SKIP || "").split(",").filter(Boolean));   // 예: SKIP=kosmes
-for (const [key, label, fn] of [["semas", "소진공", collectSemas], ["kosmes", "중진공", () => collectKosmes(prevMap)]]) {
+const SOURCES = [
+  ["semas", "소진공", "사업공고", collectSemas],
+  ["bizkosmes", "중진공", "지원사업(기업마당)", () => collectBizKosmes(prevMap)],
+  ["kosmes", "중진공", null, () => collectKosmes(prevMap)],   // 중진공 공지사항(공지사항·유관기관) — 한국 IP에서만
+];
+const mineOf = (d, label, board) => d.org === label && (board ? d.board === board : d.board !== "지원사업(기업마당)");
+for (const [key, label, board, fn] of SOURCES) {
   const t0 = Date.now();
   if (SKIP.has(key)) {
-    const keep = (prev.items || []).filter(d => d.org === label);
+    const keep = (prev.items || []).filter(d => mineOf(d, label, board));
     parts.push(...keep);
     sources[key] = { ...(prev.sources && prev.sources[key]), skipped: true, count: keep.length };
     console.log(`${label}: 건너뜀 — 직전 데이터 ${keep.length}건 유지`);
@@ -166,9 +265,9 @@ for (const [key, label, fn] of [["semas", "소진공", collectSemas], ["kosmes",
     parts.push(...r.items);
     sources[key] = { ok: true, at: new Date().toISOString(), count: r.items.length, ...(r.total ? { boardTotal: r.total } : {}),
       ms: Date.now() - t0 };
-    console.log(`${label}: ${r.items.length}건 (${Date.now() - t0}ms)`);
+    console.log(`${label} ${board || "공지사항"}: ${r.items.length}건 (${Date.now() - t0}ms)`);
   } catch (e) {
-    const keep = (prev.items || []).filter(d => d.org === label);
+    const keep = (prev.items || []).filter(d => mineOf(d, label, board));
     parts.push(...keep);
     sources[key] = { ok: false, at: new Date().toISOString(), error: String(e.message || e), count: keep.length,
       lastOk: (prev.sources && prev.sources[key] && (prev.sources[key].ok ? prev.sources[key].at : prev.sources[key].lastOk)) || "" };

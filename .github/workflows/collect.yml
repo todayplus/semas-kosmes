@@ -1,4 +1,4 @@
-# 소진공 사업공고 · 중진공 공지사항을 매일 수집해 data/notices.json 을 갱신합니다.
+# 소진공 사업공고 · 중진공 지원사업(기업마당 경유)을 매일 수집해 data/notices.json 을 갱신합니다.
 name: collect-notices
 on:
   schedule:
@@ -23,7 +23,7 @@ jobs:
         with: { node-version: 22 }
       - run: node tools/collect.mjs
         env:
-          SKIP: kosmes   # 중진공은 해외 IP 차단 → 대시보드가 Cloudflare 워커로 수집
+          SKIP: kosmes   # 중진공 누리집은 해외 IP 차단 → 중진공은 기업마당 경유(bizkosmes)로 수집
       - name: commit
         run: |
           git config user.name  "github-actions[bot]"
