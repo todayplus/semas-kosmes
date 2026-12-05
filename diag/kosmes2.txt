@@ -1,0 +1,22 @@
+== dns
+117.52.164.243  www.kosmes.or.kr
+== openssl
+== curl
+curl: (28) Connection timed out after 25002 milliseconds
+http=000 ip= t=25.002396
+== curl -k
+curl: (28) Connection timed out after 25001 milliseconds
+http=000 t=25.001456
+== curl post
+curl: (28) Connection timed out after 25000 milliseconds
+
+== node
+err fetch failed UND_ERR_CONNECT_TIMEOUT Connect Timeout Error (attempted address: www.kosmes.or.kr:443, timeout: 10000ms)
+== http80
+curl: (28) Connection timed out after 15002 milliseconds
+http=000
+== bizinfo
+http=200 size=95540 t=3.206721
+== digital
+curl: (28) Connection timed out after 20002 milliseconds
+http=000
