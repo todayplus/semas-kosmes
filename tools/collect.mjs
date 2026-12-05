@@ -13,6 +13,10 @@
  *      첨부: GET /fileDown2.do?name=<MSK_TXT>&Rname=<파일명>&path=upload
  *
  * 한 기관 수집이 실패하면 그 기관은 직전 데이터를 그대로 두고 sources.<기관>.error 에 원인을 남긴다.
+ *
+ * ⚠ 중진공은 해외 IP 접속을 막는다(GitHub 서버에서 TCP 연결 시간 초과). 그래서 Actions에서는 SKIP=kosmes 로
+ *   건너뛰고, 대시보드가 Cloudflare 워커(worker.js)로 받아 온다. 한국 PC에서 `node tools/collect.mjs`를
+ *   직접 실행하면 두 기관을 모두 수집해 data/notices.json에 넣는다.
  */
 import fs from "node:fs";
 
@@ -54,47 +58,9 @@ async function fetchText(url, init = {}, tries = 3) {
       if (i < tries) await sleep(1500 * i);
     }
   }
-  throw new Error(`${url.replace(/\?.*$/, "")} — ${last && last.name === "AbortError" ? "응답 시간 초과" : (last && last.message) || last}`);
-}
-
-/* ---------- 분야·지역 판정 ---------- */
-/* 제목에서 먼저 찾고, 없으면 요약 앞부분에서 찾는다. 순서가 우선순위다. */
-const FIELDS = [
-  ["자금·융자", /정책자금|융자|자금|보증|대출|이차보전|금리/],
-  ["수출·해외", /수출|해외|글로벌|바이어|무역|국제/],
-  ["재기·폐업", /재기|폐업|희망리턴|재창업|채무|사업정리/],
-  ["창업", /창업|사관학교|스타트업|예비창업/],
-  ["디지털·스마트", /스마트|디지털|AI|인공지능|키오스크|기술보급|자동화|데이터/],
-  ["판로·마케팅", /판로|마케팅|온라인|라이브|입점|플랫폼|홍보|박람회|전시|기획전|홈쇼핑|쇼핑/],
-  ["교육", /교육|아카데미|과정|수강|강의|연수|세미나/],
-  ["컨설팅", /컨설팅|멘토|진단|코칭|상담|자문/],
-  ["시장·상권", /시장|상권|상점가|골목|전통|온누리|청년몰/],
-  ["인력·고용", /인력|채용|고용|일자리|인건비|보험료|출산|육아/],
-  ["공모·행사", /공모|경진|대회|설명회|행사|우수사례|포상/],
-];
-export function fieldOf(title, summary) {
-  for (const src of [title, String(summary || "").slice(0, 200)])
-    for (const [f, re] of FIELDS) if (re.test(src)) return f;
-  return "기타";
-}
-const REGIONS = [
-  ["서울", /서울/], ["부산", /부산/], ["대구", /대구/], ["인천", /인천/], ["광주", /광주(?!시청)/], ["대전", /대전/],
-  ["울산", /울산/], ["세종", /세종(?!대)/], ["경기", /경기(?!침체|회복|둔화|부진|동향|악화|변동)|경기도/], ["강원", /강원/],
-  ["충북", /충북|충청북도/], ["충남", /충남|충청남도/], ["전북", /전북|전라북도/], ["전남", /전남|전라남도/],
-  ["경북", /경북|경상북도/], ["경남", /경남|경상남도/], ["제주", /제주/],
-];
-/* 제목의 지역명, 또는 요약 첫머리의 'OO도내·OO 지역 소재' 같은 표현만 지역으로 본다(본문에 흔히 나오는 지역 나열은 무시) */
-export function regionsOf(title, summary) {
-  const out = new Set();
-  for (const [r, re] of REGIONS) if (re.test(title)) out.add(r);
-  if (!out.size) {
-    const head = String(summary || "").slice(0, 160);
-    for (const [r, re] of REGIONS) {
-      const m = head.match(new RegExp("(" + re.source + ")[^\\s]{0,4}(도내|시내|지역 소재|소재|관내)"));
-      if (m) out.add(r);
-    }
-  }
-  return [...out];
+  const why = last && last.name === "AbortError" ? "응답 시간 초과"
+    : [last && last.message, last && last.cause && (last.cause.code || last.cause.message)].filter(Boolean).join(" · ") || String(last);
+  throw new Error(`${url.replace(/\?.*$/, "")} — ${why}`);
 }
 
 /* ---------- 소진공 사업공고 ---------- */
@@ -130,7 +96,7 @@ async function collectSemas() {
     seen.add(id);
     items.push({
       id, org: "소진공", board: "사업공고", title: r.title,
-      field: fieldOf(r.title, r.summary), regions: regionsOf(r.title, r.summary), cat: "",
+      cat: "",
       start: r.start, end: r.end, reg: r.start, summary: clip(r.summary, 900),
       url: r.href || url(1), files: [], seq: no ? +no : 0,
     });
@@ -169,7 +135,7 @@ async function collectKosmes(prevMap) {
       const title = txt(x.TITL_NM);
       items.push({
         id, org: "중진공", board, title,
-        field: fieldOf(title, summary), regions: regionsOf(title, summary), cat: x.CATG_CD || (d && d.CATEGORY) || "",
+        cat: x.CATG_CD || (d && d.CATEGORY) || "",
         badge: x.BADGE_CD || "",
         start: String(x.REG_DTM || "").slice(0, 10), end: String(x.VALI_DT || "").slice(0, 10),
         reg: String(x.REG_DTM || "").slice(0, 10), summary,
@@ -185,8 +151,16 @@ const prev = (() => { try { return JSON.parse(fs.readFileSync(OUT, "utf8")); } c
 const prevMap = new Map((prev.items || []).map(d => [d.id, d]));
 const sources = {};
 const parts = [];
+const SKIP = new Set(String(process.env.SKIP || "").split(",").filter(Boolean));   // 예: SKIP=kosmes
 for (const [key, label, fn] of [["semas", "소진공", collectSemas], ["kosmes", "중진공", () => collectKosmes(prevMap)]]) {
   const t0 = Date.now();
+  if (SKIP.has(key)) {
+    const keep = (prev.items || []).filter(d => d.org === label);
+    parts.push(...keep);
+    sources[key] = { ...(prev.sources && prev.sources[key]), skipped: true, count: keep.length };
+    console.log(`${label}: 건너뜀 — 직전 데이터 ${keep.length}건 유지`);
+    continue;
+  }
   try {
     const r = await fn();
     parts.push(...r.items);
@@ -210,6 +184,6 @@ if (!items.length) { console.error("수집 0건 — 기존 파일을 덮어쓰�
 const out = { updatedAt: new Date().toISOString(), date: TODAY, count: items.length, sources, items };
 fs.mkdirSync(new URL("../data/", import.meta.url), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(out));
-const okAll = Object.values(sources).every(s => s.ok);
+const okAll = Object.values(sources).every(s => s.ok || s.skipped);
 console.log(`저장: ${items.length}건 (${okAll ? "전체 성공" : "일부 실패 — 직전 데이터 유지"})`);
-if (!Object.values(sources).some(s => s.ok)) process.exit(1);   // 두 기관 모두 실패하면 작업을 실패로 표시
+if (!Object.values(sources).some(s => s.ok)) process.exit(1);   // 수집한 기관이 모두 실패하면 작업을 실패로 표시
