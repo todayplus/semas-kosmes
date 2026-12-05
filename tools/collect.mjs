@@ -109,10 +109,10 @@ export function sheetRows(xml) {
   return (xml.match(/<row\b[\s\S]*?<\/row>/g) || [])
     .map(r => [...r.matchAll(/<c\b[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)].map(m => dec((m[1] || "").replace(/<[^>]+>/g, "")).trim()));
 }
-/* 상세: <span class="s_title">라벨</span><div class="txt">…</div> */
+/* 상세: <span class="s_title">라벨</span><div class="txt">…</div> — 문의처는 <div class="txt" > 처럼 공백이 끼어 있다 */
 export function parseBizDetail(html) {
   const block = label => {
-    const m = html.match(new RegExp('<span class="s_title">\\s*' + label + '\\s*</span>\\s*<div class="txt">([\\s\\S]*?)</div>\\s*</li>'));
+    const m = html.match(new RegExp('<span class="s_title"[^>]*>\\s*' + label + '\\s*</span>\\s*<div class="txt"[^>]*>([\\s\\S]*?)</div>\\s*</li>'));
     return m ? m[1] : "";
   };
   const fileSeg = (html.match(/<div class="attached_file_list"[\s\S]*?<\/ul>/) || [""])[0];
@@ -256,7 +256,8 @@ for (const [key, label, board, fn] of SOURCES) {
   if (SKIP.has(key)) {
     const keep = (prev.items || []).filter(d => mineOf(d, label, board));
     parts.push(...keep);
-    sources[key] = { ...(prev.sources && prev.sources[key]), skipped: true, count: keep.length };
+    const ps = (prev.sources && prev.sources[key]) || {};
+    sources[key] = { skipped: true, count: keep.length, ...(ps.ok ? { lastOk: ps.at } : ps.lastOk ? { lastOk: ps.lastOk } : {}) };
     console.log(`${label}: 건너뜀 — 직전 데이터 ${keep.length}건 유지`);
     continue;
   }
